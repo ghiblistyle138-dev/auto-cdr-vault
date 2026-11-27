@@ -6,7 +6,7 @@ workflows:
         script: |
           rm -rf android
           flutter create --platforms=android .
-      - name: Restore Permissions
+      - name: Configure Permissions and minSdk 23
         script: |
           python3 -c '
           p = "android/app/src/main/AndroidManifest.xml"
@@ -17,6 +17,12 @@ workflows:
               <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />"""
           txt = txt.replace("<manifest xmlns:android=\"http://android.com\">", perms)
           open(p, "w").write(txt)
+
+          import os
+          g = "android/app/build.gradle.kts" if os.path.exists("android/app/build.gradle.kts") else "android/app/build.gradle"
+          gtxt = open(g).read()
+          gtxt = gtxt.replace("flutter.minSdkVersion", "23")
+          open(g, "w").write(gtxt)
           '
       - name: Build Debug APK
         script: flutter build apk --debug
