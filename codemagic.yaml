@@ -8,7 +8,16 @@ workflows:
           flutter create --platforms=android .
       - name: Restore Permissions
         script: |
-          sed -i 's/<manifest xmlns:android="http:\/\/://android.com\/apk\/res\/android">/<manifest xmlns:android="http:\/\/://android.com\/apk\/res\/android">\n    <uses-permission android:name="android.permission.READ_CALL_LOG" \/>\n    <uses-permission android:name="android.permission.READ_CONTACTS" \/>\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" \/>/' android/app/src/main/AndroidManifest.xml
+          python3 -c '
+          p = "android/app/src/main/AndroidManifest.xml"
+          txt = open(p).read()
+          perms = """<manifest xmlns:android="http://android.com">
+              <uses-permission android:name="android.permission.READ_CALL_LOG" />
+              <uses-permission android:name="android.permission.READ_CONTACTS" />
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />"""
+          txt = txt.replace("<manifest xmlns:android=\"http://android.com\">", perms)
+          open(p, "w").write(txt)
+          '
       - name: Build Debug APK
         script: flutter build apk --debug
     artifacts:
