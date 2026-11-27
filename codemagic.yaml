@@ -1,0 +1,15 @@
+workflows:
+  android-apk-build:
+    name: Build Auto CDR Vault APK
+    scripts:
+      - name: Fix Missing Android Gradle Files
+        script: |
+          rm -rf android
+          flutter create --platforms=android .
+      - name: Restore Permissions
+        script: |
+          sed -i 's/<manifest xmlns:android="http:\/\/://android.com\/apk\/res\/android">/<manifest xmlns:android="http:\/\/://android.com\/apk\/res\/android">\n    <uses-permission android:name="android.permission.READ_CALL_LOG" \/>\n    <uses-permission android:name="android.permission.READ_CONTACTS" \/>\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" \/>/' android/app/src/main/AndroidManifest.xml
+      - name: Build Debug APK
+        script: flutter build apk --debug
+    artifacts:
+      - build/app/outputs/flutter-apk/*.apk
