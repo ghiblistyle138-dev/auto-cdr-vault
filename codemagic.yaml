@@ -1,14 +1,23 @@
 workflows:
   android-apk-build:
     name: Build Auto CDR Vault APK
+    environment:
+      flutter: stable
     scripts:
-      - name: Fix Missing Android Gradle Files
-        script: |
-          rm -rf android
-          flutter create --platforms=android .
-      - name: Configure Permissions and minSdk 23
+      - name: Update Dependencies & Clean Android
         script: |
           python3 -c '
+          p = open("pubspec.yaml").read()
+          p = p.replace("call_log: ^4.0.0", "call_log: ^6.0.1")
+          open("pubspec.yaml", "w").write(p)
+          '
+          rm -rf android
+          flutter create --platforms=android .
+      - name: Configure Gradle & Permissions
+        script: |
+          python3 -c '
+          import os, re
+
           p = "android/app/src/main/AndroidManifest.xml"
           txt = open(p).read()
           perms = """<manifest xmlns:android="http://android.com">
@@ -18,10 +27,13 @@ workflows:
           txt = txt.replace("<manifest xmlns:android=\"http://android.com\">", perms)
           open(p, "w").write(txt)
 
-          import os
+          with open("android/gradle.properties", "a") as gp:
+              gp.write("\nandroid.newDsl=false\nandroid.builtInKotlin=false\n")
+
           g = "android/app/build.gradle.kts" if os.path.exists("android/app/build.gradle.kts") else "android/app/build.gradle"
           gtxt = open(g).read()
-          gtxt = gtxt.replace("flutter.minSdkVersion", "23")
+          gtxt = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion|minSdkVersion\s+flutter\.minSdkVersion", "minSdk = 23" if g.endswith(".kts") else "minSdkVersion 23", gtxt)
+          gtxt = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion|compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdk = 34" if g.endswith(".kts") else "compileSdkVersion 34", gtxt)
           open(g, "w").write(gtxt)
           '
       - name: Build Debug APK
