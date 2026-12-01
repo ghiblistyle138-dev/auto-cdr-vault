@@ -1,34 +1,16 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:call_log/call_log.dart';
 import 'package:encrypt/encrypt.dart' as enc;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:workmanager/workmanager.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:intl/intl.dart';
 
-const String autoBackupTask = "autoCdrBackupTask";
-
-@pragma('vm:entry-point')
-void callbackDispatcher() {
-  Workmanager().executeTask((task, inputData) async {
-    if (task == autoBackupTask) {
-      await AutoVaultEngine.performAutoBackup();
-    }
-    return Future.value(true);
-  });
-}
-
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await Workmanager().initialize(callbackDispatcher, isInDebugMode: false);
-  await Workmanager().registerPeriodicTask(
-    "1",
-    autoBackupTask,
-    frequency: const Duration(hours: 6),
-  );
   runApp(const AutoCDRVaultApp());
 }
 
@@ -98,11 +80,19 @@ class _VaultHomeScreenState extends State<VaultHomeScreen> {
   List<Map<String, dynamic>> allRecords = [];
   List<Map<String, dynamic>> filteredRecords = [];
   bool isLoading = true;
+  Timer? autoTimer;
 
   @override
   void initState() {
     super.initState();
     initAutoVault();
+    autoTimer = Timer.periodic(const Duration(minutes: 30), (_) => initAutoVault());
+  }
+
+  @override
+  void dispose() {
+    autoTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> initAutoVault() async {
@@ -147,11 +137,10 @@ class _VaultHomeScreenState extends State<VaultHomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text("🔐 Auto CDR Vault"),
+        title: const Text("Auto CDR Vault"),
         actions: [
           IconButton(
             icon: const Icon(Icons.sync),
-            tooltip: "Sync Now",
             onPressed: initAutoVault,
           )
         ],
