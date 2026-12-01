@@ -24,10 +24,12 @@ workflows:
           with open("android/gradle.properties", "a") as gp:
               gp.write("\nandroid.newDsl=false\nandroid.builtInKotlin=false\n")
 
-          g = "android/app/build.gradle.kts" if os.path.exists("android/app/build.gradle.kts") else "android/app/build.gradle"
+          g = "android/app/build.gradle.kts"
           gtxt = open(g).read()
-          gtxt = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion|minSdkVersion\s+flutter\.minSdkVersion", "minSdk = 23" if g.endswith(".kts") else "minSdkVersion 23", gtxt)
-          gtxt = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion|compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdk = 36" if g.endswith(".kts") else "compileSdkVersion 36", gtxt)
+          gtxt = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 23", gtxt)
+          gtxt = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 36", gtxt)
+          gtxt = gtxt.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true")
+          gtxt += "\ndependencies {\n    coreLibraryDesugaring(\"com.android.tools:desugar_jdk_libs:2.1.4\")\n}\n"
           open(g, "w").write(gtxt)
           '
       - name: Build Debug APK
