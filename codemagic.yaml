@@ -4,24 +4,8 @@ workflows:
     environment:
       flutter: stable
     scripts:
-      - name: Clean Plugins & Generate Android
+      - name: Generate Clean Android Project
         script: |
-          python3 -c '
-          p = open("pubspec.yaml").read()
-          p = p.replace("call_log: ^4.0.0", "call_log: ^6.0.1")
-          p = p.replace("workmanager: ^0.5.2", "")
-          open("pubspec.yaml", "w").write(p)
-
-          m = open("lib/main.dart").read()
-          m = m.replace("import '\''package:workmanager/workmanager.dart'\'';", "import '\''dart:async'\'';")
-          m = m.replace("@pragma('\''vm:entry-point'\'')", "")
-          m = m.replace("void callbackDispatcher() {", "void unusedDispatcher() { if (false) {")
-          m = m.replace("Workmanager().executeTask((task, inputData) async {", "() async {")
-          m = m.replace("return Future.value(true);\n  });", "return Future.value(true); }; }")
-          m = m.replace("await Workmanager().initialize(callbackDispatcher, isInDebugMode: false);", "Timer.periodic(const Duration(hours: 6), (_) => AutoVaultEngine.performAutoBackup());")
-          m = m.replace("await Workmanager().registerPeriodicTask(\n    \"1\",\n    autoBackupTask,\n    frequency: const Duration(hours: 6),\n  );", "")
-          open("lib/main.dart", "w").write(m)
-          '
           rm -rf android
           flutter create --platforms=android .
       - name: Configure Gradle & Permissions
