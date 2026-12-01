@@ -9,6 +9,7 @@ workflows:
           python3 -c '
           p = open("pubspec.yaml").read()
           p = p.replace("call_log: ^4.0.0", "call_log: ^6.0.1")
+          p = p.replace("workmanager: ^0.5.2", "workmanager: ^0.9.0")
           open("pubspec.yaml", "w").write(p)
           '
           rm -rf android
@@ -33,7 +34,7 @@ workflows:
           g = "android/app/build.gradle.kts" if os.path.exists("android/app/build.gradle.kts") else "android/app/build.gradle"
           gtxt = open(g).read()
           gtxt = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion|minSdkVersion\s+flutter\.minSdkVersion", "minSdk = 23" if g.endswith(".kts") else "minSdkVersion 23", gtxt)
-          gtxt = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion|compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdk = 34" if g.endswith(".kts") else "compileSdkVersion 34", gtxt)
+          gtxt = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion|compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdk = 36" if g.endswith(".kts") else "compileSdkVersion 36", gtxt)
           open(g, "w").write(gtxt)
           '
       - name: Build Debug APK
