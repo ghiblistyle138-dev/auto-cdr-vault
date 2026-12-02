@@ -172,6 +172,16 @@ class _VaultHomeScreenState extends State<VaultHomeScreen> {
     return counts.entries.reduce((a, b) => a.value > b.value ? a : b).key;
   }
 
+  Widget _statBox(String label, String value) {
+    return Column(
+      children: [
+        Text(value, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.blueAccent)),
+        const SizedBox(height: 4),
+        Text(label, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     int totalSeconds = allRecords.fold(0, (sum, item) => sum + (item['duration'] as int));
@@ -269,14 +279,3 @@ class _VaultHomeScreenState extends State<VaultHomeScreen> {
                                             : Icons.call_missed,
                                     color: item['type'] == 'missed' ? Colors.redAccent : Colors.greenAccent,
                                   ),
-                                  title: Text("${item['name']} (${item['number']})"),
-                                  subtitle: Text("$formattedDate • ${item['duration']} sec"),
-                                );
-                              },
-                            ),
-                    ),
-                  ],
-                ),
-    );
-  }
-
