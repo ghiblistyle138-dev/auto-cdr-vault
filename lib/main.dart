@@ -8,274 +8,54 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:intl/intl.dart';
 
-void main() {
-  WidgetsFlutterBinding.ensureInitialized();
-  runApp(const AutoCDRVaultApp());
-}
+void main() => runApp(const MaterialApp(debugShowCheckedModeBanner: false, home: VaultScreen()));
 
-class AutoVaultEngine {
-  static Future<enc.Key> getOrCreateKey() async {
-    final dir = await getApplicationDocumentsDirectory();
-    final keyFile = File('${dir.path}/secret_aes.key');
-    if (await keyFile.exists()) {
-      final saved = await keyFile.readAsString();
-      return enc.Key.fromBase64(saved.trim());
-    } else {
-      final newKey = enc.Key.fromSecureRandom(32);
-      await keyFile.writeAsString(base64Encode(newKey.bytes));
-      return newKey;
-    }
-  }
-
-  static Future<List<Map<String, dynamic>>> performAutoBackup() async {
-    final Iterable<CallLogEntry> entries = await CallLog.get();
-    List<Map<String, dynamic>> records = entries.map((e) {
-      return {
-        "name": e.name ?? "Unknown",
-        "number": e.number ?? "Unknown",
-        "type": e.callType.toString().split('.').last,
-        "duration": e.duration ?? 0,
-        "timestamp": e.timestamp ?? 0,
-      };
-    }).toList();
-
-    final key = await getOrCreateKey();
-    final iv = enc.IV.fromLength(16);
-    final encrypter = enc.Encrypter(enc.AES(key));
-    final encrypted = encrypter.encrypt(jsonEncode(records), iv: iv);
-
-    final dir = await getApplicationDocumentsDirectory();
-    final file = File('${dir.path}/auto_cdr_backup.crypt');
-    await file.writeAsString("${iv.base64}:${encrypted.base64}");
-
-    return records;
-  }
-}
-
-class AutoCDRVaultApp extends StatelessWidget {
-  const AutoCDRVaultApp({super.key});
-
+class VaultScreen extends StatefulWidget {
+  const VaultScreen({super.key});
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData.dark().copyWith(
-        primaryColor: Colors.blueAccent,
-        scaffoldBackgroundColor: const Color(0xFF121212),
-      ),
-      home: const VaultHomeScreen(),
-    );
-  }
+  State<VaultScreen> createState() => _VaultScreenState();
 }
 
-class VaultHomeScreen extends StatefulWidget {
-  const VaultHomeScreen({super.key});
-
-  @override
-  State<VaultHomeScreen> createState() => _VaultHomeScreenState();
-}
-
-class _VaultHomeScreenState extends State<VaultHomeScreen> {
-  List<Map<String, dynamic>> allRecords = [];
-  List<Map<String, dynamic>> filteredRecords = [];
-  bool isLoading = false;
-  bool hasPermission = false;
-  String statusMessage = "Tap button below to allow Call Logs & start Auto-Vault";
-  Timer? autoTimer;
+class _VaultScreenState extends State<VaultScreen> {
+  List<Map<String, dynamic>> all = [], shown = [];
+  bool loading = false, allowed = false;
+  String msg = "Tap below to allow Call Logs & Auto-Encrypt";
 
   @override
   void initState() {
     super.initState();
-    checkInitialPermission();
+    Permission.phone.status.then((s) { if (s.isGranted) syncNow(); });
   }
 
-  @override
-  void dispose() {
-    autoTimer?.cancel();
-    super.dispose();
-  }
-
-  Future<void> checkInitialPermission() async {
+  Future<void> syncNow() async {
     try {
-      final status = await Permission.phone.status;
-      if (status.isGranted) {
-        setState(() => hasPermission = true);
-        await syncData();
-        autoTimer = Timer.periodic(const Duration(minutes: 30), (_) => syncData());
-      }
+      setState(() { loading = true; allowed = true; });
+      final entries = await CallLog.get();
+      final list = entries.map((e) => {"name": e.name ?? "Unknown", "num": e.number ?? "Unknown", "type": e.callType.toString().split('.').last, "dur": e.duration ?? 0, "ts": e.timestamp ?? 0}).toList();
+      final dir = await getApplicationDocumentsDirectory();
+      final kf = File('${dir.path}/aes.key');
+      final key = await kf.exists() ? enc.Key.fromBase64((await kf.readAsString()).trim()) : enc.Key.fromSecureRandom(32);
+      if (!await kf.exists()) await kf.writeAsString(base64Encode(key.bytes));
+      final iv = enc.IV.fromLength(16);
+      final encrypted = enc.Encrypter(enc.AES(key)).encrypt(jsonEncode(list), iv: iv);
+      await File('${dir.path}/auto_cdr.crypt').writeAsString("${iv.base64}:${encrypted.base64}");
+      setState(() { all = list; shown = list; loading = false; });
     } catch (e) {
-      setState(() => statusMessage = "Ready: Tap button to start");
+      setState(() { loading = false; msg = "Error: $e"; });
     }
-  }
-
-  Future<void> requestAndSync() async {
-    try {
-      setState(() {
-        isLoading = true;
-        statusMessage = "Requesting permission...";
-      });
-      final status = await Permission.phone.request();
-      if (status.isGranted) {
-        setState(() => hasPermission = true);
-        await syncData();
-        autoTimer?.cancel();
-        autoTimer = Timer.periodic(const Duration(minutes: 30), (_) => syncData());
-      } else {
-        setState(() {
-          isLoading = false;
-          statusMessage = "Permission denied! Please allow Phone/Call Logs in Settings.";
-        });
-      }
-    } catch (e) {
-      setState(() {
-        isLoading = false;
-        statusMessage = "Error: $e";
-      });
-    }
-  }
-
-  Future<void> syncData() async {
-    try {
-      setState(() => isLoading = true);
-      final data = await AutoVaultEngine.performAutoBackup();
-      setState(() {
-        allRecords = data;
-        filteredRecords = data;
-        isLoading = false;
-        statusMessage = data.isEmpty ? "No call logs found on device." : "";
-      });
-    } catch (e) {
-      setState(() {
-        isLoading = false;
-        statusMessage = "Sync error: $e";
-      });
-    }
-  }
-
-  void filterSearch(String query) {
-    setState(() {
-      filteredRecords = allRecords.where((item) {
-        final num = item['number'].toString().toLowerCase();
-        final name = item['name'].toString().toLowerCase();
-        return num.contains(query.toLowerCase()) || name.contains(query.toLowerCase());
-      }).toList();
-    });
-  }
-
-  String getTopNumber() {
-    if (allRecords.isEmpty) return "N/A";
-    Map<String, int> counts = {};
-    for (var r in allRecords) {
-      String n = r['number'];
-      counts[n] = (counts[n] ?? 0) + 1;
-    }
-    return counts.entries.reduce((a, b) => a.value > b.value ? a : b).key;
-  }
-
-  Widget _statBox(String label, String value) {
-    return Column(
-      children: [
-        Text(value, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.blueAccent)),
-        const SizedBox(height: 4),
-        Text(label, style: const TextStyle(fontSize: 12, color: Colors.grey)),
-      ],
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    int totalSeconds = allRecords.fold(0, (sum, item) => sum + (item['duration'] as int));
-    double totalMinutes = totalSeconds / 60;
-
+    final mins = (all.fold<int>(0, (s, i) => s + (i['dur'] as int)) / 60).toStringAsFixed(1);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text("Auto CDR Vault"),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.sync),
-            onPressed: requestAndSync,
-          )
-        ],
-      ),
-      body: isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : !hasPermission
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24.0),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.security, size: 70, color: Colors.blueAccent),
-                        const SizedBox(height: 20),
-                        Text(
-                          statusMessage,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 16),
-                        ),
-                        const SizedBox(height: 24),
-                        ElevatedButton.icon(
-                          onPressed: requestAndSync,
-                          icon: const Icon(Icons.lock_open),
-                          label: const Text("Allow & Sync Call Logs"),
-                          style: ElevatedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              : Column(
-                  children: [
-                    Container(
-                      margin: const EdgeInsets.all(12),
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1E1E1E),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          _statBox("Total Calls", "${allRecords.length}"),
-                          _statBox("Talk Time", "${totalMinutes.toStringAsFixed(1)} m"),
-                          _statBox("Top Number", getTopNumber()),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: TextField(
-                        onChanged: filterSearch,
-                        decoration: InputDecoration(
-                          hintText: "Search number or name...",
-                          prefixIcon: const Icon(Icons.search),
-                          filled: true,
-                          fillColor: const Color(0xFF1E1E1E),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: BorderSide.none,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Expanded(
-                      child: filteredRecords.isEmpty
-                          ? Center(child: Text(statusMessage.isEmpty ? "No records" : statusMessage))
-                          : ListView.builder(
-                              itemCount: filteredRecords.length,
-                              itemBuilder: (context, index) {
-                                final item = filteredRecords[index];
-                                final date = DateTime.fromMillisecondsSinceEpoch(item['timestamp']);
-                                final formattedDate = DateFormat('dd MMM, hh:mm a').format(date);
-                                return ListTile(
-                                  leading: Icon(
-                                    item['type'] == 'incoming'
-                                        ? Icons.call_received
-                                        : item['type'] == 'outgoing'
-                                            ? Icons.call_made
-                                            : Icons.call_missed,
-                                    color: item['type'] == 'missed' ? Colors.redAccent : Colors.greenAccent,
-                                  ),
+      backgroundColor: const Color(0xFF121212),
+      appBar: AppBar(title: const Text("Auto CDR Vault"), backgroundColor: Colors.black, actions: [IconButton(icon: const Icon(Icons.sync), onPressed: syncNow)]),
+      body: loading ? const Center(child: CircularProgressIndicator()) : !allowed ? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Text(msg, style: const TextStyle(color: Colors.white)), const SizedBox(height: 16), ElevatedButton(onPressed: () async { if ((await Permission.phone.request()).isGranted) syncNow(); }, child: const Text("Allow & Sync Call Logs"))])) : Column(children: [
+        Padding(padding: const EdgeInsets.all(12), child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [Text("Calls: ${all.length}", style: const TextStyle(color: Colors.blueAccent, fontWeight: FontWeight.bold)), Text("Talk: $mins m", style: const TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold))])),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: TextField(style: const TextStyle(color: Colors.white), decoration: const InputDecoration(hintText: "Search number or name...", hintStyle: TextStyle(color: Colors.grey), prefixIcon: Icon(Icons.search)), onChanged: (q) => setState(() => shown = all.where((i) => i['num'].toString().contains(q) || i['name'].toString().toLowerCase().contains(q.toLowerCase())).toList()))),
+        Expanded(child: ListView.builder(itemCount: shown.length, itemBuilder: (c, i) { final item = shown[i]; final d = DateFormat('dd MMM, hh:mm a').format(DateTime.fromMillisecondsSinceEpoch(item['ts'])); return ListTile(title: Text("${item['name']} (${item['num']})", style: const TextStyle(color: Colors.white)), subtitle: Text("$d • ${item['dur']}s • ${item['type']}", style: const TextStyle(color: Colors.grey))); }))
+      ]),
+    );
+  }
+}
